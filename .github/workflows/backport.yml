@@ -137,10 +137,87 @@ jobs:
                   report.append(str(path))
           Path('../adaptacoes-port.txt').write_text(str(changes)+'\n'+'\n'.join(report))
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path('src/main/java/br/mares/addon')
+          for p in root.glob('*.java'):
+              t = p.read_text()
+              t = re.sub(r'^import [\w.]+\.(?:AbilityCore(?:\.Builder)?|IAbility);[ \t]*\n', '', t, flags=re.M)
+              t = re.sub(r'\bAbilityCore(?:<NativeBar>|<\?>)?\b(?![A-Za-z])', 'Ability', t)
+              t = t.replace('Ability<NativeBar>', 'Ability').replace('Ability<?>', 'Ability')
+              t = re.sub(r'\bIAbility\b', 'Ability', t)
+              if re.search(r'\bAbility\b', t) and 'import xyz.pixelatedw.mineminenomi.wypi.abilities.Ability;' not in t:
+                  t = t.replace('package br.mares.addon;', 'package br.mares.addon;\n\nimport xyz.pixelatedw.mineminenomi.wypi.abilities.Ability;', 1)
+              t = t.replace('import xyz.pixelatedw.mineminenomi.wypi.abilities.AbilityCategory;', 'import xyz.pixelatedw.mineminenomi.wypi.APIConfig.AbilityCategory;')
+              t = t.replace('.createAbility()', '.create()').replace('.getRawEquippedAbilities().size()', '.getEquippedAbilities().length')
+              t = re.sub(r'(\b\w+)\.getCore\(\)\.getId\(\)', r'String.valueOf(\1.getRegistryName())', t)
+              t = t.replace('((Ability)var4).getCore().getId()', 'String.valueOf(var4.getRegistryName())')
+              t = t.replace('((Ability)var9).getCore() == var1', 'var9.equals(var1)')
+              t = t.replace('ax.getId()', 'String.valueOf(ax.getRegistryName())')
+              t = t.replace('AbilityHelper.checkAndUnlockAbility(p, core)', 'data.addUnlockedAbility(core.create())')
+              if p.name == 'NativeBar.java':
+                  start = t.index('   private NativeBar(')
+                  end = t.index('   private void activate(', start)
+                  t = t[:start] + '''   private NativeBar(String n, String f, String k, int ticks, String desc) {
+                super(n, AbilityCategory.DEVIL_FRUITS);
+                this.fruit = f;
+                this.kind = k;
+                this.cooldown = ticks;
+                this.setDescription(desc);
+                this.setCustomTexture("maresjava:textures/abilities/" + k + ".png");
+                this.setMaxCooldown(ticks);
+                this.onUseEvent = this::activateLegacy;
+             }
+
+             @Override
+             public Ability create() {
+                NativeBar instance = new NativeBar(this.getName(), this.fruit, this.kind, this.cooldown, this.getDescription().getString());
+                if (this.getRegistryName() != null) instance.setRegistryName(this.getRegistryName());
+                return instance;
+             }
+
+             static Ability make(String n, String f, String k, int ticks, String desc) {
+                Ability core = new NativeBar(n, f, k, ticks, desc);
+                ATTACH.computeIfAbsent(f, x -> new ArrayList<>()).add(core);
+                return core;
+             }
+
+             private boolean activateLegacy(net.minecraft.entity.player.PlayerEntity entity) {
+                if (!(entity instanceof ServerPlayerEntity)) return false;
+                ServerPlayerEntity p = (ServerPlayerEntity)entity;
+                if (!fruit.equals(NativeFruit.id(p))) return false;
+                if (!apply(p)) return false;
+                p.getPersistentData().func_74778_a("mares_last_activated", kind);
+                p.getPersistentData().func_74772_a("mares_last_activation_tick", p.field_70170_p.func_82737_E());
+                Progress.record(p, fruit);
+                if (!kind.endsWith("_walk") && !kind.endsWith("_heavy")) OriginalForms.sound(p, "ability");
+                if (Progress.awake(p, fruit)) {
+                   p.func_195064_c(new EffectInstance(Effects.field_76424_c, 40, 0));
+                   ring(p, ParticleTypes.field_197623_p, 1.7);
+                }
+                return true;
+             }
+
+          ''' + t[t.index('   boolean apply(', end):]
+              if p.name == 'NikaGame.java':
+                  start = t.index('   static boolean unlock(')
+                  end = t.index('   static boolean temporary(', start)
+                  t = t[:start] + '''   static boolean unlock(ServerPlayerEntity player, IAbilityData data, Ability ability) {
+                if (ability == null || data == null || data.hasUnlockedAbility(ability) || AbilityHelper.verifyIfAbilityIsBanned(ability)) return false;
+                return data.addUnlockedAbility(ability.create());
+             }
+
+          ''' + t[end:]
+              p.write_text(t)
+          PY
           CP="$(paste -sd: ../classpath-port.txt)"
           {
             for cls in \
               xyz.pixelatedw.mineminenomi.wypi.abilities.Ability \
+              xyz.pixelatedw.mineminenomi.wypi.WyRegistry \
+              xyz.pixelatedw.mineminenomi.items.AkumaNoMiItem \
+              xyz.pixelatedw.mineminenomi.wypi.APIConfig\$AbilityCategory \
               xyz.pixelatedw.mineminenomi.wypi.abilities.Ability\$IOnUse \
               xyz.pixelatedw.mineminenomi.wypi.data.ability.IAbilityData \
               xyz.pixelatedw.mineminenomi.wypi.data.ability.AbilityDataCapability \
