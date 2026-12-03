@@ -1,0 +1,90 @@
+name: Teste Forge 1.16.5 - Mares e Frutas
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Mares_e_Frutas_V*_1.16.5.jar'
+      - '.github/workflows/teste-1.16.5.yml'
+permissions:
+  contents: read
+jobs:
+  inicializacao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Localizar JAR e verificar integridade
+        shell: bash
+        run: |
+          set -euo pipefail
+          MOD=$(find . -maxdepth 1 -name 'Mares_e_Frutas_V*_1.16.5.jar' -type f | sort -V | tail -n 1)
+          if [ -z "$MOD" ]; then
+            echo "::error::Envie o JAR da V118 ou posterior na raiz do repositorio."
+            exit 1
+          fi
+          unzip -t "$MOD" > integridade.txt
+          sha256sum "$MOD" | tee hash.txt
+          mkdir -p teste-server/mods
+          cp "$MOD" teste-server/mods/maresjava.jar
+      - name: Instalar Forge e dependencia
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd teste-server
+          curl -fL --retry 3 -o installer.jar https://maven.minecraftforge.net/net/minecraftforge/forge/1.16.5-36.2.42/forge-1.16.5-36.2.42-installer.jar
+          java -jar installer.jar --installServer 2>&1 | tee instalacao.log
+          curl -fL --retry 3 -o mods/mine-mine-no-mi.jar https://www.cursemaven.com/curse/maven/mine-mine-no-mi-78726/9108411/mine-mine-no-mi-78726-9108411.jar
+          unzip -t mods/mine-mine-no-mi.jar > /dev/null
+      - name: Teste de inicializacao isolada
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd teste-server
+          printf 'eula=true\n' > eula.txt
+          printf 'server-ip=127.0.0.1\nonline-mode=true\nview-distance=3\nlevel-name=teste-temporario\nmax-players=1\n' > server.properties
+          python3 - <<'PY'
+          import subprocess, time, re, os
+          with open("console.log", "w", encoding="utf-8") as out:
+              p = subprocess.Popen(["java","-Xverify:all","-Xms512M","-Xmx3G","-jar","forge-1.16.5-36.2.42.jar","nogui"],stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,text=True)
+              try:
+                  deadline = time.monotonic() + 420
+                  while time.monotonic() < deadline:
+                      time.sleep(3)
+                      log = open("console.log",encoding="utf-8",errors="replace").read()
+                      if re.search(r"Done \([0-9.]+s\)! For help", log):
+                          time.sleep(10)
+                          p.stdin.write("stop\n")
+                          p.stdin.flush()
+                          code = p.wait(timeout=90)
+                          final = open("console.log",encoding="utf-8",errors="replace").read()
+                          if code != 0 or re.search(r"VerifyError|Failed to create mod instance|Failed to complete lifecycle event|ReportedException|Encountered an unexpected exception",final):
+                              raise SystemExit("Falha detectada no log")
+                          print("PASS: servidor Forge inicializou e encerrou normalmente.")
+                          break
+                      if p.poll() is not None:
+                          raise SystemExit("FAIL: servidor encerrou antes de carregar.")
+                  else:
+                      raise SystemExit("FAIL: tempo limite de inicializacao.")
+              finally:
+                  if p.poll() is None:
+                      p.terminate()
+                      try: p.wait(timeout=15)
+                      except subprocess.TimeoutExpired: p.kill()
+          PY
+      - name: Guardar logs e diagnostico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostico-forge-1.16.5
+          path: |
+            integridade.txt
+            hash.txt
+            teste-server/instalacao.log
+            teste-server/console.log
+            teste-server/logs/
+            teste-server/crash-reports/
+          if-no-files-found: warn
