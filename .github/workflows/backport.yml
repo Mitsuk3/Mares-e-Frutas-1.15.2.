@@ -27,6 +27,10 @@ jobs:
           chmod +x forge-mdk/gradlew
           cd forge-mdk
           ./gradlew --no-daemon tasks
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Recuperar fontes da V111 para revisão
         shell: bash
         run: |
@@ -39,10 +43,12 @@ jobs:
           unzip -q "$INPUT" -d migracao
           ORIGINAL=migracao/backup_original/Mares_e_Frutas_V111_Soru_Soru_1.16.5.jar
           echo "856935550fdd164a432dd29dade201c9d690423b73db436fe3a8515aa71295c5  $ORIGINAL" | sha256sum -c -
-          curl --fail --location --retry 1 -o /tmp/cfr.jar https://www.benf.org/other/cfr/cfr-0.152.jar || curl --fail --location --retry 1 -o /tmp/cfr.jar https://repo1.maven.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar || curl --fail --location --retry 2 -o /tmp/cfr.jar https://repo.maven.apache.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar
-          jar tf /tmp/cfr.jar >/dev/null
+          curl --fail --location --retry 2 -o /tmp/vineflower.jar https://github.com/Vineflower/vineflower/releases/download/1.10.1/vineflower-1.10.1.jar || curl --fail --location --retry 2 -o /tmp/vineflower.jar https://repo.maven.apache.org/maven2/org/vineflower/vineflower/1.10.1/vineflower-1.10.1.jar
+          jar tf /tmp/vineflower.jar >/dev/null
           mkdir -p recuperacao/src/main/java recuperacao/src/main/resources
-          java -jar /tmp/cfr.jar "$ORIGINAL" --outputdir recuperacao/src/main/java
+          java -jar /tmp/vineflower.jar --folder "$ORIGINAL" recuperacao/src/main/java
+          find recuperacao/src/main/java -type f ! -name '*.java' -delete
+          test -f recuperacao/src/main/java/br/mares/addon/Addon.java
           cp -a migracao/recursos_em_migracao/. recuperacao/src/main/resources/
           cp -a migracao/auditoria recuperacao/
           cp -a migracao/metadados_alvo recuperacao/
@@ -52,6 +58,10 @@ jobs:
           name: V112-fontes-recuperadas-NAO-JOGAVEL
           path: recuperacao/
           if-no-files-found: error
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
       - name: Diagnosticar compilacao com Forge e Mine Mine no Mi
         shell: bash
         run: |
@@ -59,15 +69,30 @@ jobs:
           rm -rf forge-mdk/src/main/java forge-mdk/src/main/resources
           cp -a recuperacao/src/main/java forge-mdk/src/main/
           cp -a recuperacao/src/main/resources forge-mdk/src/main/
+          mkdir -p forge-mdk/src/main/resources/META-INF
+          cp migracao/metadados_alvo/mods.toml.exemplo forge-mdk/src/main/resources/META-INF/mods.toml
           cat >> forge-mdk/build.gradle <<'EOF'
           repositories { maven { url = 'https://cursemaven.com' } }
           dependencies { implementation fg.deobf("curse.maven:mine-mine-no-mi-78726:4073302") }
+          archivesBaseName = "Mares_e_Frutas_V112_1.15.2-experimental"
+          version = "1.1.2"
+          tasks.withType(JavaCompile) { options.encoding = "UTF-8"; options.compilerArgs += ["-Xmaxerrs", "500"] }
           EOF
           cd forge-mdk
           ./gradlew --no-daemon compileJava 2>&1 | tee ../compilacao.log
+          ./gradlew --no-daemon build 2>&1 | tee ../build.log
+          test -n "$(find build/libs -maxdepth 1 -name '*.jar' -print -quit)"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: V112-JAR-experimental-SEM-TESTE-DE-JOGO
+          path: forge-mdk/build/libs/*.jar
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: V112-diagnostico-compilacao
-          path: compilacao.log
+          path: |
+            compilacao.log
+            build.log
           if-no-files-found: warn
