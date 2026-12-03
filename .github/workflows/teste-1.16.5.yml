@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Mares_e_Frutas_V*_1.16.5.jar'
+      - 'Mares_e_Frutas_V*_1.16.5*.jar'
       - '.github/workflows/teste-1.16.5.yml'
 permissions:
   contents: read
@@ -21,13 +21,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          MOD=$(find . -maxdepth 1 -name 'Mares_e_Frutas_V*_1.16.5.jar' -type f | sort -V | tail -n 1)
+          MOD=$(find . -maxdepth 1 -name 'Mares_e_Frutas_V*_1.16.5*.jar' -type f | sort -V | tail -n 1)
           if [ -z "$MOD" ]; then
             echo "::error::Envie o JAR da V118 ou posterior na raiz do repositorio."
             exit 1
           fi
           unzip -t "$MOD" > integridade.txt
           sha256sum "$MOD" | tee hash.txt
+          if [[ "$(basename "$MOD")" == Mares_e_Frutas_V118_* ]]; then
+            echo "bce9282e2a64434b62a476f322da0349bcdcefc76d1815155ab425047a812136  $MOD" | sha256sum -c -
+          fi
           mkdir -p teste-server/mods
           cp "$MOD" teste-server/mods/maresjava.jar
       - name: Instalar Forge e dependencia
