@@ -1,0 +1,29 @@
+name: Inspecionar API racial 0.10.12
+on:
+  push:
+    paths:
+      - '.github/workflows/api-racas.yml'
+  workflow_dispatch:
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar assinaturas
+        shell: bash
+        run: |
+          set -e
+          curl -fL --retry 3 -o /tmp/mm.jar https://www.cursemaven.com/curse/maven/mine-mine-no-mi-78726/9108411/mine-mine-no-mi-78726-9108411.jar
+          jar tf /tmp/mm.jar | grep -E '(Race|CharacterCreator|AbilityCategory|AbilityCore|EntityStats|WyRegistry|IAbilityData|AbilityHelper|ModRegistr)' | grep '\.class$' | grep -v '\$[0-9]' > classes.txt
+          cat classes.txt
+          while IFS= read -r f; do
+            n="${f%.class}"
+            n="${n//\//.}"
+            javap -p -s -classpath /tmp/mm.jar "$n" || true
+          done < classes.txt > api.txt
+          cat api.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-racas
+          path: |
+            api.txt
+            classes.txt
