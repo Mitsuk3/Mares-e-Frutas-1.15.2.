@@ -1,0 +1,53 @@
+name: Preparar backport Forge 1.15.2
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/backport.yml'
+      - 'Mares_e_Frutas_V112_Backport_1.15.2_preparacao.zip'
+permissions:
+  contents: read
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Baixar e verificar o MDK oficial
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p forge-mdk
+          curl --fail --location --retry 3 -o /tmp/forge-mdk.zip https://maven.minecraftforge.net/net/minecraftforge/forge/1.15.2-31.2.57/forge-1.15.2-31.2.57-mdk.zip
+          unzip -q /tmp/forge-mdk.zip -d forge-mdk
+          chmod +x forge-mdk/gradlew
+          cd forge-mdk
+          ./gradlew --no-daemon tasks
+      - name: Recuperar fontes da V111 para revisão
+        shell: bash
+        run: |
+          set -euo pipefail
+          INPUT=Mares_e_Frutas_V112_Backport_1.15.2_preparacao.zip
+          if [ ! -f "$INPUT" ]; then
+            echo "::error::Envie o ZIP V112 original na raiz do repositório."
+            exit 1
+          fi
+          unzip -q "$INPUT" -d migracao
+          ORIGINAL=migracao/backup_original/Mares_e_Frutas_V111_Soru_Soru_1.16.5.jar
+          echo "856935550fdd164a432dd29dade201c9d690423b73db436fe3a8515aa71295c5  $ORIGINAL" | sha256sum -c -
+          curl --fail --location --retry 3 -o /tmp/cfr.jar https://repo.maven.apache.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar
+          mkdir -p recuperacao/src/main/java recuperacao/src/main/resources
+          java -jar /tmp/cfr.jar "$ORIGINAL" --outputdir recuperacao/src/main/java
+          cp -a migracao/recursos_em_migracao/. recuperacao/src/main/resources/
+          cp -a migracao/auditoria recuperacao/
+          cp -a migracao/metadados_alvo recuperacao/
+          printf 'Fontes descompiladas para revisão. Ainda NÃO compatíveis com 1.15.2; não instalar.\n' > recuperacao/STATUS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V112-fontes-recuperadas-NAO-JOGAVEL
+          path: recuperacao/
+          if-no-files-found: error
