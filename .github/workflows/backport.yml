@@ -104,6 +104,14 @@ jobs:
               'net.minecraft.util.math.vector.Vector3d': ['net.minecraft.util.math.Vec3d'],
               'net.minecraft.util.math.vector.Vector3f': ['net.minecraft.client.renderer.Vector3f','net.minecraft.util.math.Vector3f'],
               'net.minecraft.util.math.vector.Quaternion': ['net.minecraft.client.renderer.Quaternion','net.minecraft.util.math.Quaternion'],
+              'net.minecraft.loot.LootTable': ['net.minecraft.world.storage.loot.LootTable'],
+              'net.minecraftforge.event.RegisterCommandsEvent': ['net.minecraftforge.fml.event.server.FMLServerStartingEvent'],
+              'xyz.pixelatedw.mineminenomi.api.abilities.Ability': ['xyz.pixelatedw.mineminenomi.wypi.abilities.Ability'],
+              'xyz.pixelatedw.mineminenomi.api.helpers.AbilityHelper': ['xyz.pixelatedw.mineminenomi.api.helpers.abilities.AbilityHelper'],
+              'xyz.pixelatedw.mineminenomi.data.entity.ability.AbilityDataCapability': ['xyz.pixelatedw.mineminenomi.wypi.data.ability.AbilityDataCapability'],
+              'xyz.pixelatedw.mineminenomi.data.entity.ability.IAbilityData': ['xyz.pixelatedw.mineminenomi.wypi.data.ability.IAbilityData'],
+              'xyz.pixelatedw.mineminenomi.packets.server.SSyncAbilityDataPacket': ['xyz.pixelatedw.mineminenomi.wypi.network.packets.server.SSyncAbilityDataPacket'],
+              'xyz.pixelatedw.mineminenomi.wypi.WyNetwork': ['xyz.pixelatedw.mineminenomi.wypi.network.WyNetwork'],
           }
           changes = {}
           for old, opts in candidates.items():
@@ -118,6 +126,8 @@ jobs:
                   old_short, new_short = old.rsplit('.',1)[1], new.rsplit('.',1)[1]
                   if old_short != new_short and ('import '+new+';') in content:
                       content = re.sub(r'\b'+re.escape(old_short)+r'\b',new_short,content)
+              if 'import net.minecraftforge.fml.event.server.FMLServerStartingEvent;' in content:
+                  content = content.replace('.getDispatcher()', '.getCommandDispatcher()')
               if path.name == 'PetRender.java':
                   pattern = r'(\bstatic\s+[^\n{;]+\s+load\(String\s+(\w+)\)\s*\{)'
                   content, n = re.subn(pattern, lambda m: m.group(1)+'\n      if ('+m.group(2)+'.endsWith("_walk")) return null;',content,count=1)
@@ -127,6 +137,24 @@ jobs:
                   report.append(str(path))
           Path('../adaptacoes-port.txt').write_text(str(changes)+'\n'+'\n'.join(report))
           PY
+          CP="$(paste -sd: ../classpath-port.txt)"
+          {
+            for cls in \
+              xyz.pixelatedw.mineminenomi.wypi.abilities.Ability \
+              xyz.pixelatedw.mineminenomi.wypi.abilities.Ability\$IOnUse \
+              xyz.pixelatedw.mineminenomi.wypi.data.ability.IAbilityData \
+              xyz.pixelatedw.mineminenomi.wypi.data.ability.AbilityDataCapability \
+              xyz.pixelatedw.mineminenomi.wypi.network.WyNetwork \
+              xyz.pixelatedw.mineminenomi.wypi.network.packets.server.SSyncAbilityDataPacket \
+              xyz.pixelatedw.mineminenomi.api.helpers.abilities.AbilityHelper \
+              xyz.pixelatedw.mineminenomi.data.entity.devilfruit.IDevilFruit \
+              net.minecraftforge.fml.event.server.FMLServerStartingEvent \
+              net.minecraft.entity.SharedMonsterAttributes \
+              net.minecraft.entity.Entity; do
+              echo "==== $cls ===="
+              javap -classpath "$CP" -p "$cls" || true
+            done
+          } > ../assinaturas-api.txt
           ./gradlew --no-daemon compileJava 2>&1 | tee ../compilacao.log
           ./gradlew --no-daemon build 2>&1 | tee ../build.log
           test -n "$(find build/libs -maxdepth 1 -name '*.jar' -print -quit)"
@@ -145,4 +173,5 @@ jobs:
             build.log
             api-mine-mine-1.15.2.txt
             adaptacoes-port.txt
+            assinaturas-api.txt
           if-no-files-found: warn
