@@ -21,9 +21,11 @@ jobs:
             javap -p -s -classpath /tmp/mm.jar "$n" || true
           done < classes.txt > api.txt
           cat api.txt
+          for n in api.helpers.AbilityHelper init.ModRaces wypi.WyRegistry screens.CharacterCreatorScreen api.abilities.AbilityUnlock api.abilities.AbilityCategory; do javap -p -c -classpath /tmp/mm.jar "xyz.pixelatedw.mineminenomi.$n"; done > code.txt
       - uses: actions/upload-artifact@v4
         with:
           name: api-racas
           path: |
             api.txt
             classes.txt
+            code.txt
