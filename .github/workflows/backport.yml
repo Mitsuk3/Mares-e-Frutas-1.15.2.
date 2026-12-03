@@ -211,6 +211,45 @@ jobs:
           ''' + t[end:]
               p.write_text(t)
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('src/main/java/br/mares/addon/FormPhysics.java')
+          t = p.read_text()
+          t = t.replace('import net.minecraft.entity.ai.attributes.Attribute;', 'import net.minecraft.entity.ai.attributes.IAttribute;')
+          t = t.replace('import net.minecraft.entity.ai.attributes.Attributes;', 'import net.minecraft.entity.SharedMonsterAttributes;')
+          t = t.replace('import net.minecraft.entity.ai.attributes.ModifiableAttributeInstance;', 'import net.minecraft.entity.ai.attributes.IAttributeInstance;')
+          t = t.replace('import net.minecraftforge.event.entity.EntityEvent.Size;', 'import net.minecraftforge.event.entity.EntityEvent.EyeHeight;\nimport net.minecraftforge.event.TickEvent;')
+          start = t.index('   @SubscribeEvent\n   public void size(')
+          end = t.index('   static void change(', start)
+          t = t[:start] + '''   @SubscribeEvent
+             public void eyeHeight(EyeHeight e) {
+                if (e.getEntity() instanceof PlayerEntity) {
+                   String form = e.getEntity().getPersistentData().getString("mares_original_form");
+                   if (OriginalForms.VALID.contains(form)) e.setNewHeight(height(form) * 0.86F);
+                }
+             }
+
+             @SubscribeEvent
+             public void resize(TickEvent.PlayerTickEvent e) {
+                if (e.phase != TickEvent.Phase.START) return;
+                PlayerEntity p = e.player;
+                String form = p.getPersistentData().getString("mares_original_form");
+                if (OriginalForms.VALID.contains(form)) {
+                   double half = width(form) / 2.0;
+                   double x = p.getPosX(), y = p.getPosY(), z = p.getPosZ();
+                   p.setBoundingBox(new AxisAlignedBB(x-half,y,z-half,x+half,y+height(form),z+half));
+                }
+             }
+
+          ''' + t[end:]
+          t = t.replace('Attribute a, UUID', 'IAttribute a, UUID')
+          t = t.replace('ModifiableAttributeInstance i = p.func_110148_a(a);', 'IAttributeInstance i = p.getAttribute(a);')
+          t = t.replace('i.func_111127_a(id)', 'i.getModifier(id)').replace('old.func_111164_d()', 'old.getAmount()').replace('i.func_188479_b(id)', 'i.removeModifier(id)')
+          t = t.replace('i.func_233767_b_(', 'i.applyModifier(')
+          t = t.replace('Attributes.field_233821_d_', 'SharedMonsterAttributes.MOVEMENT_SPEED').replace('Attributes.field_233820_c_', 'SharedMonsterAttributes.KNOCKBACK_RESISTANCE')
+          t = t.replace('p.func_213323_x_();', 'p.recalculateSize();')
+          p.write_text(t)
+          PY
           CP="$(paste -sd: ../classpath-port.txt)"
           {
             for cls in \
