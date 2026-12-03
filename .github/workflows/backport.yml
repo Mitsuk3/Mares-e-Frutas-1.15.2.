@@ -77,8 +77,56 @@ jobs:
           archivesBaseName = "Mares_e_Frutas_V112_1.15.2-experimental"
           version = "1.1.2"
           tasks.withType(JavaCompile) { options.encoding = "UTF-8"; options.compilerArgs += ["-Xmaxerrs", "500"] }
+          task exportPortClasspath {
+              doLast {
+                  file("../classpath-port.txt").text = sourceSets.main.compileClasspath.files.collect { it.absolutePath }.join("\n")
+              }
+          }
           EOF
           cd forge-mdk
+          ./gradlew --no-daemon exportPortClasspath
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, re
+          entries = set()
+          api = []
+          for path in Path('../classpath-port.txt').read_text().splitlines():
+              if not path.endswith('.jar') or not Path(path).is_file(): continue
+              try:
+                  with zipfile.ZipFile(path) as z:
+                      names = z.namelist()
+                      entries.update(n[:-6].replace('/', '.') for n in names if n.endswith('.class'))
+                      if any('mineminenomi/' in n for n in names):
+                          api.extend(n for n in names if n.endswith('.class') and any(k in n.lower() for k in ('ability','devilfruit','network','akumanomi','capability')))
+              except zipfile.BadZipFile: pass
+          Path('../api-mine-mine-1.15.2.txt').write_text('\n'.join(sorted(set(api))))
+          candidates = {
+              'net.minecraft.util.math.vector.Vector3d': ['net.minecraft.util.math.Vec3d'],
+              'net.minecraft.util.math.vector.Vector3f': ['net.minecraft.client.renderer.Vector3f','net.minecraft.util.math.Vector3f'],
+              'net.minecraft.util.math.vector.Quaternion': ['net.minecraft.client.renderer.Quaternion','net.minecraft.util.math.Quaternion'],
+          }
+          changes = {}
+          for old, opts in candidates.items():
+              matches = [n for n in opts if n in entries]
+              if len(matches) == 1: changes[old] = matches[0]
+          report = []
+          for path in Path('src/main/java').rglob('*.java'):
+              original = path.read_text()
+              content = original
+              for old, new in changes.items():
+                  content = content.replace(old, new)
+                  old_short, new_short = old.rsplit('.',1)[1], new.rsplit('.',1)[1]
+                  if old_short != new_short and ('import '+new+';') in content:
+                      content = re.sub(r'\b'+re.escape(old_short)+r'\b',new_short,content)
+              if path.name == 'PetRender.java':
+                  pattern = r'(\bstatic\s+[^\n{;]+\s+load\(String\s+(\w+)\)\s*\{)'
+                  content, n = re.subn(pattern, lambda m: m.group(1)+'\n      if ('+m.group(2)+'.endsWith("_walk")) return null;',content,count=1)
+                  report.append('Walk Point vanilla: '+str(n))
+              if content != original:
+                  path.write_text(content)
+                  report.append(str(path))
+          Path('../adaptacoes-port.txt').write_text(str(changes)+'\n'+'\n'.join(report))
+          PY
           ./gradlew --no-daemon compileJava 2>&1 | tee ../compilacao.log
           ./gradlew --no-daemon build 2>&1 | tee ../build.log
           test -n "$(find build/libs -maxdepth 1 -name '*.jar' -print -quit)"
@@ -95,4 +143,6 @@ jobs:
           path: |
             compilacao.log
             build.log
+            api-mine-mine-1.15.2.txt
+            adaptacoes-port.txt
           if-no-files-found: warn
